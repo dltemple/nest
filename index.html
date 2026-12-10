@@ -33,6 +33,8 @@ body.auto form,body.auto .ask{visibility:hidden}
 </main>
 <script>
 (() => {
+/* browsers only allow decryption over https */
+if (!window.isSecureContext) return location.replace("https:" + location.href.slice(location.protocol.length));
 const WRAP = {"s":"4c3387aa259a578db8767823572f6133","n":3000000,"d":"c65713a77d276066defd495fe8ba0ea28923a89c781aa63812f56be8b9ce3c8449fcf677b7503c7ec02a31ea195b10eb37bcbda600f72802a51bb6a6"}, hex = h => Uint8Array.from(h.match(/../g), x => parseInt(x, 16)), $ = id => document.getElementById(id), msg = $("msg"), field = $("p"), button = document.querySelector("button");
 const bare = s => s.toLowerCase().replace(/[^a-z0-9]/g, ""), tidy = s => s.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const saved = { get() { try { return JSON.parse(localStorage.getItem("nest")) } catch { return null } }, set(v) { try { v ? localStorage.setItem("nest", JSON.stringify(v)) : localStorage.removeItem("nest") } catch {} } };
