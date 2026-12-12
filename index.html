@@ -66,7 +66,7 @@ async function open(pass, remembered) {
   }
   window.LOAD = (id, size) => {
     const k = size + id; if (urls.has(k)) { const v = urls.get(k); urls.delete(k); urls.set(k, v); return v; }
-    const i = window.IDX[size][id], [url, a, n] = size === "t" ? ["t.bin", i[0], i[1]] : [`p${String(i[0]).padStart(2, "0")}.bin`, i[1], i[2]];
+    const i = window.IDX[size][id], [url, a, n] = size !== "f" ? [size + ".bin", i[0], i[1]] : [`p${String(i[0]).padStart(2, "0")}.bin`, i[1], i[2]];
     const p = slice(url, a, n).then(clear).catch(() => slice(url, a, n, true).then(clear)).then(b => URL.createObjectURL(new Blob([b], { type: "image/avif" })));
     p.catch(() => urls.delete(k)); urls.set(k, p);
     if (size === "f") { const full = [...urls.keys()].filter(x => x[0] === "f"); if (full.length > LIMIT) { const old = full[0]; urls.get(old).then(u => setTimeout(() => URL.revokeObjectURL(u), 4000), () => {}); urls.delete(old); } }
