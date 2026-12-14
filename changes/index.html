@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en" class="open">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<title>Our changes</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#eceeea;--ink:#181a19;--muted:#5a605b;--line:#b9beb6;--field:#fff;--go:#1f3350;--on:#fff;color-scheme:light dark;font:400 18px/1.45 "Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif}
+@media (prefers-color-scheme:dark){:root{--bg:#141615;--ink:#eceeea;--muted:#a3aaa4;--line:#4a504b;--field:#1d201e;--go:#a9c1de;--on:#141615}}
+body{margin:0;min-height:100dvh;background:var(--bg);color:var(--ink);display:grid;place-items:center}
+main{width:min(420px,100vw - 40px);padding-bottom:8vh}
+h1{font-size:32px;font-weight:600;margin:0 0 4px;letter-spacing:-.015em}
+p{margin:0 0 18px;color:var(--muted)}
+form{display:grid;gap:10px}
+input,button{font:inherit;color:inherit;padding:14px 16px;border-radius:5px;border:1px solid var(--line);background:var(--field);min-width:0}
+input{font-size:21px}
+button{background:var(--go);color:var(--on);border-color:var(--go);font-weight:600;cursor:pointer}
+button:disabled{opacity:.6}
+:focus-visible{outline:3px solid #5b86c9;outline-offset:2px}
+#msg{margin-top:14px;min-height:1.5em}
+body.auto form,body.auto .ask{visibility:hidden}
+.open main>:not(#msg){display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>Come on in</h1>
+<p class="ask">Type the passphrase. This device will remember it.</p>
+<form id="f"><input id="p" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="Passphrase"><button>Open</button></form>
+<p id="msg" role="status"></p>
+</main>
+<script>
+(() => {
+/* browsers only allow decryption over https */
+if (!window.isSecureContext) return location.replace("https:" + location.href.slice(location.protocol.length));
+const OPEN = "31b2b47cccce6b58a204c3aa0f28e6f005832e057fa306e77148ea0802be5173"; /* set: no passphrase, the page opens by itself */
+const WRAP = {"s":"4c3387aa259a578db8767823572f6133","n":3000000,"d":"c65713a77d276066defd495fe8ba0ea28923a89c781aa63812f56be8b9ce3c8449fcf677b7503c7ec02a31ea195b10eb37bcbda600f72802a51bb6a6"}, hex = h => Uint8Array.from(h.match(/../g), x => parseInt(x, 16)), $ = id => document.getElementById(id), msg = $("msg"), field = $("p"), button = document.querySelector("button");
+const bare = s => s.toLowerCase().replace(/[^a-z0-9]/g, ""), tidy = s => s.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const saved = { get() { try { return JSON.parse(localStorage.getItem("nest")) } catch { return null } }, set(v) { try { v ? localStorage.setItem("nest", JSON.stringify(v)) : localStorage.removeItem("nest") } catch {} } };
+const get = (url, a, n, fresh) => fetch(url, { ...(fresh ? { cache: "reload" } : {}), ...(a === undefined ? {} : { headers: { Range: `bytes=${a}-${a + n - 1}` } }) });
+const stretch = async (text, salt, iterations) => crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: hex(salt), iterations }, await crypto.subtle.importKey("raw", new TextEncoder().encode(text), "PBKDF2", false, ["deriveBits"]), 256);
+const asKey = raw => crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]), unseal = async (raw, u) => crypto.subtle.decrypt({ name: "AES-GCM", iv: u.subarray(0, 12) }, await asKey(raw), u.subarray(12));
+/* two ways in: the phrase unwraps the content key; the first passphrase (it has digits) makes that key directly */
+const phrase = async p => unseal(await stretch(bare(p), WRAP.s, WRAP.n), hex(WRAP.d)), first = p => stretch(bare(p).replace(/(.{4})(?!$)/g, "$1-"), "34483d4ebec95a966abe46830eecc8c8", 600000);
+async function unlock(pass, remembered) {
+  const r = await get("a.bin"); if (!r.ok) throw new Error("load"); const page = new Uint8Array(await r.arrayBuffer());
+  const ways = !pass ? [] : /\d/.test(pass) ? [first, phrase] : [phrase, first]; if (remembered) ways.unshift(() => hex(remembered));
+  for (const way of ways) { try { const raw = await way(pass), html = new TextDecoder().decode(await unseal(raw, page)); return { raw, html }; } catch {} }
+  throw new Error("pass");
+}
+async function open(pass, remembered) {
+  const { raw, html } = await unlock(pass, remembered), key = await asKey(raw), clear = u => crypto.subtle.decrypt({ name: "AES-GCM", iv: u.subarray(0, 12) }, key, u.subarray(12));
+  saved.set(pass ? { p: pass, k: [...new Uint8Array(raw)].map(b => b.toString(16).padStart(2, "0")).join("") } : null); window.LOCKABLE = !!pass;
+  const h = new URLSearchParams(location.hash.slice(1)); pass ? h.set("k", pass) : h.delete("k"); history.replaceState(null, "", "#" + h.toString().replace(/%2F/g, "/").replace(/%2C/g, ","));
+  /* images: fetch one slice of a pack, decrypt it, hand back a blob address */
+  const whole = new Map(), urls = new Map(), LIMIT = 90;
+  async function slice(url, a, n, fresh) {
+    if (whole.has(url)) return whole.get(url).subarray(a, a + n);
+    const r = await get(url, a, n, fresh); if (!r.ok) throw new Error(r.status);
+    const u = new Uint8Array(await r.arrayBuffer());
+    if (r.status === 206 || u.length === n) return u;
+    whole.set(url, u); return u.subarray(a, a + n);
+  }
+  window.LOAD = (id, size) => {
+    const k = size + id; if (urls.has(k)) { const v = urls.get(k); urls.delete(k); urls.set(k, v); return v; }
+    const i = window.IDX[size][id], [url, a, n] = size !== "f" ? [size + ".bin", i[0], i[1]] : [`p${String(i[0]).padStart(2, "0")}.bin`, i[1], i[2]];
+    const p = slice(url, a, n).then(clear).catch(() => slice(url, a, n, true).then(clear)).then(b => URL.createObjectURL(new Blob([b], { type: "image/avif" })));
+    p.catch(() => urls.delete(k)); urls.set(k, p);
+    if (size === "f") { const full = [...urls.keys()].filter(x => x[0] === "f"); if (full.length > LIMIT) { const old = full[0]; urls.get(old).then(u => setTimeout(() => URL.revokeObjectURL(u), 4000), () => {}); urls.delete(old); } }
+    return p;
+  };
+  document.open(); document.write(html); document.close();
+}
+async function tryIt(pass, remembered, auto) {
+  msg.textContent = auto ? "" : "Opening…"; button.disabled = true; document.body.classList.toggle("auto", !!auto);
+  try { await open(pass, remembered); } catch (e) {
+    document.body.classList.remove("auto"); button.disabled = false; if (remembered) saved.set(null); if (!auto) field.select(); else field.value = "";
+    msg.textContent = pass && e.message === "pass" ? (remembered ? "The passphrase has changed. Type the new one." : "That's not it. Check the spelling and try again.") : "The page didn't load. Check your connection and try again.";
+  }
+}
+$("f").onsubmit = e => { e.preventDefault(); if (bare(field.value)) tryIt(tidy(field.value)); };
+const k = tidy(new URLSearchParams(location.hash.slice(1)).get("k") || ""), s = saved.get();
+if (OPEN) tryIt(null, OPEN, true); else if (k) tryIt(k, s && s.p === k ? s.k : null, true); else if (s && s.p && s.k) tryIt(s.p, s.k, true); else field.focus();
+})();
+</script>
+</body>
+</html>
